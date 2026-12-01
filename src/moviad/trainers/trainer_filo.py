@@ -1,4 +1,5 @@
 import torch
+import os
 from typing import Any, Callable
 
 from moviad.trainers.trainer import Trainer
@@ -70,59 +71,61 @@ class FiLoTrainer(Trainer):
 
         best_metrics = {metric.name: 0.0 for metric in self.metrics}
 
-        # ------------------------------------------------------------------ #
         # PHASE 1: Main training (prompt learners + decoder)
-        # ------------------------------------------------------------------ #
-        if not self.train_args.train_adapter:
-            print("=== Phase 1: Main Training (Prompt Learners + Decoder) ===")
+        print("=== Phase 1: Main Training (Prompt Learners + Decoder) ===")
 
-            for epoch in range(self.train_args.epochs):
+        for epoch in range(self.train_args.epochs):
 
-                print(f"EPOCH: {epoch}")
+            print(f"EPOCH: {epoch}")
 
-                avg_batch_loss = self.model.train_epoch(
-                    epoch,
-                    self.train_dataloader,
-                    self.train_args
+            avg_batch_loss = self.model.train_epoch(
+                epoch,
+                self.train_dataloader,
+                self.train_args
+            )
+            print(f"Average training loss: {avg_batch_loss:.4f}")
+
+            if self.logger:
+                self.logger.log({
+                    f"{self.logging_prefix}train/epoch": epoch,
+                    f"{self.logging_prefix}train/main_loss": avg_batch_loss
+                })
+
+            if (epoch + 1) % self.train_args.evaluation_epoch_interval == 0:
+
+                print("Evaluating model...")
+                self.model.eval()
+
+                results = Evaluator.evaluate(
+                    self.model,
+                    self.eval_dataloader,
+                    self.metrics,
+                    self.device
                 )
-                print(f"Average training loss: {avg_batch_loss:.4f}")
 
-                if self.logger:
+                self.save_model(best_metrics, results)
+                best_metrics = Trainer.update_best_metrics(best_metrics, results)
+
+                print("Training performances:")
+                Trainer.print_metrics(results)
+
+                if self.logger is not None:
                     self.logger.log({
-                        f"{self.logging_prefix}train/epoch": epoch,
-                        f"{self.logging_prefix}train/main_loss": avg_batch_loss
+                        f"{self.logging_prefix}/test/{metric_name}": value
+                        for metric_name, value in results.items()
                     })
 
-                if (epoch + 1) % self.train_args.evaluation_epoch_interval == 0:
+        # PHASE 2: Adapter training
 
-                    print("Evaluating model...")
-                    self.model.eval()
+        if self.train_args.train_adapter:
+            
+            # Disable HuggingFace tokenizers parallelism to prevent deadlock warnings
+            # when DataLoader forks worker processes (num_workers > 0).
+            os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-                    results = Evaluator.evaluate(
-                        self.model,
-                        self.eval_dataloader,
-                        self.metrics,
-                        self.device
-                    )
-
-                    self.save_model(best_metrics, results)
-                    best_metrics = Trainer.update_best_metrics(best_metrics, results)
-
-                    print("Training performances:")
-                    Trainer.print_metrics(results)
-
-                    if self.logger is not None:
-                        self.logger.log({
-                            f"{self.logging_prefix}/test/{metric_name}": value
-                            for metric_name, value in results.items()
-                        })
-        else:
-            # ------------------------------------------------------------------ #
-            # PHASE 2: Adapter training
-            # ------------------------------------------------------------------ #
             print("=== Phase 2: Adapter Training ===")
 
-            for epoch in range(self.train_args.epochs):
+            for epoch in range(self.train_args.adapter_epochs):
 
                 print(f"ADAPTER EPOCH: {epoch}")
 
@@ -139,9 +142,25 @@ class FiLoTrainer(Trainer):
                         f"{self.logging_prefix}train/adapter_loss": avg_batch_loss
                     })
 
-        # ------------------------------------------------------------------ #
+                if (epoch + 1) % self.train_args.evaluation_epoch_interval == 0:
+
+                        print("Evaluating model...")
+                        self.model.eval()
+
+                        results = Evaluator.evaluate(
+                            self.model,
+                            self.eval_dataloader,
+                            self.metrics,
+                            self.device
+                        )
+
+                        self.save_model(best_metrics, results)
+                        best_metrics = Trainer.update_best_metrics(best_metrics, results)
+
+                        print("Training performances after Adapter:")
+                        Trainer.print_metrics(results)
+
         # Final save
-        # ------------------------------------------------------------------ #
         if self.saving_criteria is None and self.save_path is not None:
             print("Saving final model...")
             self.model.save(self.save_path)
