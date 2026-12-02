@@ -8,5 +8,6 @@ from .supersimplenet.supersimplenet import SuperSimpleNet
 from .ganomaly.ganomaly import Ganomaly
 from .cfa.cfa import CFA
 from .moeclip.moeclip import MoECLIP
+from .anomalyclip.anomalyclip import AnomalyCLIP
 
 from .vad_model import VADModel
