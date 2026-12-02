@@ -7,32 +7,16 @@ from pathlib import Path
 from typing import Optional, Tuple, Union
 import torch
 from .adapted_clip import CLIP, CustomTextCLIP, convert_weights_to_lp, convert_to_custom_text_state_dict, resize_pos_embed, get_cast_dtype
-from .model_load import load_openai_model
+from moviad.backbones.clip.model_load import load
 
 
 #Possible new config
-_MODEL_CONFIG_PATHS = [Path(__file__).parent / f"model_configs/"]
+_MODEL_CONFIG_PATHS = [
+    Path(__file__).resolve().parents[2] / "backbones" / "clip" / "model_configs"
+]
 
-_DEFAULT_CONFIG = {
-    "embed_dim": 768,
-    "vision_cfg": {
-        "image_size": 336,
-        "layers": 24,
-        "width": 1024,
-        "patch_size": 14,
-    },
-    "text_cfg": {
-        "context_length": 77,
-        "vocab_size": 49408,
-        "width": 768,
-        "heads": 12,
-        "layers": 12,
-    },
-}
+_MODEL_CONFIGS = {}
 
-_MODEL_CONFIGS = {
-    "ViT-L-14-336": _DEFAULT_CONFIG,
-}
 _MODEL_CKPT_PATHS = {'ViT-L-14-336': Path(__file__).parent / "ViT-L-14-336px.pt"}
 
 
@@ -73,10 +57,7 @@ def list_models():
 def get_model_config(model_name):
     
     if model_name in _MODEL_CONFIGS:
-        
         return deepcopy(_MODEL_CONFIGS[model_name])
-    else:
-        return deepcopy(_DEFAULT_CONFIG)
 
 
 def load_state_dict(checkpoint_path: str, map_location='cpu'):
@@ -132,9 +113,8 @@ def create_model(
         model_cfg['vision_cfg']['image_size'] = img_size
         cast_dtype = get_cast_dtype(precision)
 
-        model_pre = load_openai_model(
+        model_pre, _ = load(
             name = model_name,
-            precision=precision,
             device=device,
             jit=jit,
         )
