@@ -46,6 +46,8 @@ package_name = "groundingdino"
 cwd = os.path.dirname(os.path.abspath(__file__))
 
 
+torch_lib_dir = os.path.join(os.path.dirname(torch.__file__), "lib")
+
 sha = "Unknown"
 try:
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=cwd).decode("ascii").strip()
@@ -102,6 +104,9 @@ def get_extensions():
     sources = [os.path.join(extensions_dir, s) for s in sources]
     include_dirs = [extensions_dir]
 
+    torch_lib_dir = os.path.join(os.path.dirname(torch.__file__), "lib")
+    extra_link_args = [f"-Wl,-rpath,{torch_lib_dir}"]
+
     ext_modules = [
         extension(
             "_C",
@@ -109,6 +114,7 @@ def get_extensions():
             include_dirs=include_dirs,
             define_macros=define_macros,
             extra_compile_args=extra_compile_args,
+            extra_link_args=extra_link_args,
         )
     ]
 
