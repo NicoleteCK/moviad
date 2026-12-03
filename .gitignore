@@ -214,5 +214,5 @@ benchmark/stfpm.json
 
 /wandb
 
-#DS Store
+#DS_Store
 .DS_Store

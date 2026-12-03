@@ -1,21 +1,3 @@
-BASE_PATH = "/data"
-DATA_PATH = {
-    "Brain": f"{BASE_PATH}/Brain",
-    "Liver": f"{BASE_PATH}/Liver",
-    "Retina": f"{BASE_PATH}/Retina",
-    "Colon_clinicDB": f"{BASE_PATH}/Colon_clinicDB",
-    "Colon_colonDB": f"{BASE_PATH}/Colon_colonDB",
-    "Colon_cvc300": f"{BASE_PATH}/Colon_cvc300",
-    "Colon_Kvasir": f"{BASE_PATH}/Colon_Kvasir",
-    "BTAD": f"{BASE_PATH}/BTAD",
-    "MVTec": f"{BASE_PATH}/MVTec",
-    "VisA": f"{BASE_PATH}/VisA",
-    "RSDD": f"{BASE_PATH}/RSDD",
-    "DTD-Synthetic": f"{BASE_PATH}/DTD-Synthetic",
-    "Endo": f"{BASE_PATH}/Endo",
-    "headct": f"{BASE_PATH}/headct",
-}
-
 CLASS_NAMES = {
     "headct": ["headct"],
     "RSDD": ["RSDD"],

@@ -1,8 +1,5 @@
 import torch
-import torch.nn as nn
-import numpy as np
 import torch.nn.functional as F
-from typing import Dict, List, Optional, Tuple
 import os
 from torch.optim.lr_scheduler import MultiStepLR
 from tqdm import tqdm
@@ -12,14 +9,12 @@ from moviad.models.vad_model import VADModel
 from moviad.models.training_args import TrainingArgs
 
 # Import from MoE-CLIP
-from .utils import setup_seed
-from .MoECLIP.moe_adapter import MoECLIP
-from .MoECLIP.clip import create_model
-from .forward_utils import (
+from .moe_adapter import MoECLIP
+from .build_model import create_model
+from .utils import (
     get_adapted_single_class_text_embedding,
     calculate_similarity_map,
     calculate_seg_loss,
-    get_adapted_text_embedding
 )
 from .constants import DOMAINS, REAL_NAMES, PROMPTS , CLASS_NAMES
 
@@ -66,7 +61,12 @@ class MoECLIPModel(VADModel):
         balance_loss_lambda: float = 0.01,
         etf_loss_lambda: float = 0.01,
         checkpoint_path: str = None,
-        dataset: str = None,
+
+        #Need to set this to handle different dataset/classes in training/test
+        dataset_train: str = None,
+        category_train: str = None,
+        dataset_test: str = None,
+        category_test: str = None,
     ):  
         '''Initialize the MoECLIPModel
 
@@ -102,11 +102,16 @@ class MoECLIPModel(VADModel):
         self.moe_layers = moe_layers
         self.relu = relu
         self.checkpoint_path = checkpoint_path
-        self.dataset = dataset
         self.balance_loss_lambda = balance_loss_lambda
         self.etf_loss_lambda = etf_loss_lambda
         self.adapt_text = False 
-        self.category = None
+        self.dataset_train = dataset_train
+        self.category_train = category_train
+        self.dataset_test = dataset_test
+        self.category_test = category_test
+
+        self.dataset = dataset_train
+        self.category = category_train
 
         self.cached_class_text_embedding = None
 
@@ -117,8 +122,6 @@ class MoECLIPModel(VADModel):
             pretrained= 'openai',
             require_pretrained = True,
         )
-
-        self.clip_model.eval()
 
         self.model = MoECLIP(
             clip_model=self.clip_model,
@@ -161,15 +164,12 @@ class MoECLIPModel(VADModel):
                 self.cached_class_text_embedding = get_adapted_single_class_text_embedding(
                     text_encoder_model, self.dataset, self.category, self.device
                 )
-                #print(f"[MoE-CLIP] Successfully generated cached text embeddings for class: {self.category}")
+                print(f"[MoE-CLIP] Successfully generated cached text embeddings for class: {self.category}")
             else:
-                # Fallback mechanism if MoViAD category string is missing from constants.py
-                print(f"[MoE-CLIP] Warning: Category '{self.category}' not found in CLASS_NAMES[{self.dataset}].")
-                fallback_class = CLASS_NAMES[self.dataset][0]
-                self.cached_class_text_embedding = get_adapted_single_class_text_embedding(
-                    text_encoder_model, self.dataset, fallback_class, self.device
-                )
-                print(f"[MoE-CLIP] Fallback active. Using embedding configuration of: {fallback_class}")
+                raise ValueError(
+                            f"Category '{self.category}' not found in CLASS_NAMES['{self.dataset}']. "
+                            f"Available categories: {CLASS_NAMES[self.dataset]}"
+                        )
 
     def forward(self, images: torch.Tensor):
         """
@@ -183,6 +183,13 @@ class MoECLIPModel(VADModel):
         """
 
         images = images.to(self.device)
+
+        if (self.dataset_train != self.dataset_test) or (self.category_train != self.category_test):
+
+            self.dataset = self.dataset_test
+            self.category = self.category_test
+            self._prepare_text_embeddings()
+
 
         epoch_text_feature = self.cached_class_text_embedding
 
@@ -214,11 +221,6 @@ class MoECLIPModel(VADModel):
         image = batch[0].to(self.device)
         label = batch[1].to(self.device)
         gt_mask = batch[2].to(self.device)
-        category = batch[4][0]  # Assuming all samples in the batch belong to the same category
-
-        if self.category != category:
-            self.category = category
-            self._prepare_text_embeddings()  # Update cached text embeddings for the new category
 
         epoch_text_feature = self.cached_class_text_embedding
 
@@ -246,6 +248,9 @@ class MoECLIPModel(VADModel):
     
     def train_epoch(self, epoch, train_dataloader, training_args: MoECLIPArgs):
 
+        self.model.train()
+        self.model.clipmodel.eval()
+
         avg_batch_loss = 0
         
         # train the model
@@ -260,10 +265,9 @@ class MoECLIPModel(VADModel):
         return avg_batch_loss
 
 
-    def save(self, save_path: str, training_args: MoECLIPArgs):
+    def save(self, save_path: str):
         
         checkpoint = {
-            "optimizer_state_dict": training_args.optimizer.state_dict(),
             "text_adapter": self.model.text_adapter.state_dict(),
             "image_adapter": self.model.image_adapter.state_dict(),
         }
@@ -327,9 +331,9 @@ class MoECLIPModel(VADModel):
 
             params_to_train.append({"params": image_params})
 
-            for name, param in model.named_parameters():
+            '''for name, param in model.named_parameters():
                 if "lora_A" in name:
-                    print(f"{name}: requires_grad={param.requires_grad}")
+                    print(f"{name}: requires_grad={param.requires_grad}")'''
         else:
             for param in model.image_adapter.parameters():
                 param.requires_grad = True
